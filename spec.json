@@ -1,0 +1,171 @@
+{
+  "meta": {
+    "stage": "spec_v1",
+    "status": "finalized_requirements",
+    "project": "vidlibrary",
+    "version": "1.0.0"
+  },
+  "overview": {
+    "summary": "Single-binary, cross-platform self-hosted educational video library, course organizer, flat-taggable streaming server, personal/shared playlist manager, and public team chat built in pure Go (CGO_ENABLED=0) with an embedded responsive Web UI and dual SQLite3 databases.",
+    "targets": [
+      "windows/amd64 (Windows 10/11 x64)",
+      "linux/arm64 (aarch64: Raspberry Pi 5 / Orange Pi / Radxa)",
+      "linux/amd64"
+    ],
+    "default_port": 8086,
+    "default_host": "0.0.0.0",
+    "default_data_dir": "./vidlibrary-data",
+    "ui_theme": "Dark Stash/Jellyfin-inspired default with optional Light mode toggle; responsive across desktop, Android tablets, and phones"
+  },
+  "authentication_and_roles": {
+    "login_required": true,
+    "guest_access": false,
+    "max_users": 5,
+    "first_run_bootstrap": "One-time Web UI setup screen to create the initial Admin username & password when library.db has zero users (optional CLI override flags --admin-user / --admin-pass for unattended bootstrap).",
+    "password_storage": "Pure-Go salted scrypt (golang.org/x/crypto/scrypt or stdlib/crypto PBKDF2-HMAC-SHA256 with unique random salt and constant-time compare).",
+    "sessions": "Random 32-byte token stored SHA-256 hashed in library.db sessions table; HttpOnly, SameSite=Lax cookie (30-day rolling expiry).",
+    "roles": {
+      "admin": {
+        "permissions": [
+          "Create, disable/enable, reset password for, and delete user accounts (up to 5 total users)",
+          "Add/remove library root directories via host tree browser or path, set scan mode (courses vs uncategorised), trigger incremental rescans and missing-file pruning",
+          "Toggle any folder/course between Course and Uncategorised in the UI (persisted override across rescans, never modifies disk)",
+          "Create, rename, and delete flat tags (no colors)",
+          "Tag/untag whole Courses (applies to filtering that course and its videos) and individual videos (including multi-select bulk tagging)",
+          "Trigger optional background batch thumbnail generation for missing thumbnails",
+          "Delete individual chat messages and flush chat.db (older than N days, keep last N messages, or clear all + VACUUM)",
+          "All viewer capabilities; admin messages in Public Chat display a distinct Admin avatar & badge"
+        ]
+      },
+      "viewer": {
+        "permissions": [
+          "Browse Courses, Uncategorised videos, Tags, and search/filter library",
+          "Stream videos with subtitle selection, speed controls (0.5x-2.0x), and per-user resume/watch progress",
+          "Download companion course artifacts and open/play .pdf and .mp3 files inline",
+          "Create, edit, reorder, share/unshare, and delete ONLY their own playlists",
+          "Read and post messages (including video/course links) in the dedicated Public Chat tab"
+        ],
+        "restrictions": [
+          "Cannot change their own password (Admin-only password resets)",
+          "Cannot create/edit/assign/remove tags",
+          "Cannot add/remove directories, trigger scans, or toggle Course/Uncategorised",
+          "Cannot delete other users' playlists or chat messages, and cannot flush chat.db"
+        ]
+      }
+    }
+  },
+  "databases": {
+    "driver": "modernc.org/sqlite (pure Go, CGO_ENABLED=0, WAL mode, busy_timeout=5000, foreign_keys=ON)",
+    "library_db": {
+      "path": "<data-dir>/library.db",
+      "schema": {
+        "users": "id, username UNIQUE, display_name, password_hash, role ('admin'|'viewer'), active, created_at, last_login_at",
+        "sessions": "token_hash PRIMARY KEY, user_id FK, expires_at, created_at",
+        "library_roots": "id, path UNIQUE, label, scan_mode ('courses'|'uncategorised'), enabled, last_scan_at, created_at",
+        "folder_overrides": "id, root_id FK, folder_rel_path, mode ('course'|'uncategorised'), UNIQUE(root_id, folder_rel_path)",
+        "courses": "id, root_id FK, name, dir_path UNIQUE, rel_path, description, cover_video_id, video_count, total_duration_sec, missing_flag, created_at, updated_at",
+        "videos": "id, root_id FK, course_id FK NULLABLE, section_name, section_sort_key, title, title_sort_key, filename, file_path UNIQUE, rel_path, ext, size_bytes, mtime_unix, duration_sec, width, height, video_codec, audio_codec, playback_mode, audio_needs_aac, probed, thumb_ready, missing_flag, added_at, updated_at",
+        "subtitles": "id, video_id FK, file_path UNIQUE, format ('vtt'|'srt'), lang_code, label, is_default",
+        "artifacts": "id, root_id FK, course_id FK NULLABLE, section_name, section_sort_key, filename, file_path UNIQUE, rel_path, ext, kind ('pdf'|'audio'|'doc'|'archive'|'other'), size_bytes, mtime_unix, missing_flag",
+        "tags": "id, name UNIQUE COLLATE NOCASE, slug UNIQUE, created_at",
+        "course_tags": "course_id FK, tag_id FK, PRIMARY KEY(course_id, tag_id)",
+        "video_tags": "video_id FK, tag_id FK, PRIMARY KEY(video_id, tag_id)",
+        "playlists": "id, owner_user_id FK, name, description, is_public, created_at, updated_at",
+        "playlist_items": "id, playlist_id FK, video_id FK, position, added_at, UNIQUE(playlist_id, video_id)",
+        "watch_progress": "user_id FK, video_id FK, position_sec, duration_sec, completed, updated_at, PRIMARY KEY(user_id, video_id)"
+      }
+    },
+    "chat_db": {
+      "path": "<data-dir>/chat.db",
+      "schema": {
+        "messages": "id, user_id, username, display_name, user_role ('admin'|'viewer'), body, ref_type (''|'video'|'course'), ref_id, ref_title, created_at"
+      },
+      "admin_flush_modes": [
+        "older_than_days (delete where created_at < now - N days + VACUUM)",
+        "keep_latest_n (keep latest N rows, delete older + VACUUM)",
+        "clear_all (delete all rows + VACUUM)"
+      ]
+    }
+  },
+  "library_scanning_and_courses": {
+    "non_destructive": true,
+    "supported_video_extensions": [
+      ".mp4", ".m4v", ".mkv", ".webm", ".mov", ".avi", ".wmv", ".flv", ".f4v",
+      ".mpg", ".mpeg", ".m2ts", ".mts", ".ts", ".vob", ".asf", ".ogv", ".3gp", ".rm", ".rmvb"
+    ],
+    "supported_subtitle_extensions": [".vtt", ".srt"],
+    "supported_artifact_extensions": {
+      "pdf_inline_and_download": [".pdf"],
+      "audio_inline_and_download": [".mp3", ".m4a", ".wav", ".ogg", ".flac"],
+      "download_only": [".docx", ".doc", ".xlsx", ".xls", ".pptx", ".ppt", ".txt", ".md", ".csv", ".epub", ".py", ".ipynb", ".hsc", ".dwg", ".dxf", ".zip", ".rar", ".7z", ".html", ".htm"]
+    },
+    "ignored_extensions": [".swf", ".exe", ".dll", ".msi", ".bat", ".cmd", ".ps1", ".lnk", ".ini", ".db", ".tmp"],
+    "course_inference": {
+      "courses_mode": "Each immediate subfolder under the root becomes a Course (Course name = subfolder name), unless overridden in folder_overrides to 'uncategorised'. Nested subfolders inside a Course become ordered Sections (natural numeric sort). Videos directly at root level go to Uncategorised.",
+      "uncategorised_mode": "All videos under the root go to Uncategorised (course_id = NULL), unless an immediate subfolder is explicitly promoted to 'course' via folder_overrides.",
+      "empty_course_handling": "Top-level folders containing zero recognized videos AND zero recognized artifacts (e.g., pure .swf Flash folders) are skipped cleanly."
+    },
+    "natural_sorting": "Zero-padded numeric sort key generated from section and filename tokens so '1 - ...', '2 - ...', '10 - ...' always sort numerically in SQLite and Go.",
+    "two_phase_scan": {
+      "phase_1_fast_walk": "Walks directories, upserts courses, videos, subtitles, and artifacts incrementally (skips unchanged files by path+size+mtime), flags removed files as missing_flag=1.",
+      "phase_2_probe": "Background worker pool runs ffprobe on newly added/modified videos to populate duration, resolution, codecs, and playback_mode; broadcasts live SSE scan status."
+    },
+    "thumbnails": {
+      "strategy": "Lazy on-demand JPEG generation on first request (GET /api/videos/{id}/thumb), cached to <data-dir>/thumbs/<id>.jpg, singleflight deduplicated per video ID.",
+      "batch_option": "Optional Admin button 'Generate Missing Thumbnails' runs a background worker pool with SSE progress.",
+      "hwaccel": "Supports optional --hwaccel flag (e.g., qsv, d3d11va, rkmpp, vaapi, cuda) with automatic CPU fallback."
+    }
+  },
+  "streaming_and_subtitles": {
+    "three_tier_streaming_from_vidcutter": {
+      "tier_1_direct": "Direct HTTP Range streaming (http.ServeContent) for browser-native .mp4/.m4v/.webm/.mov with H.264/VP9/AV1 + AAC/MP3/Opus.",
+      "tier_2_remux": "Lossless FFmpeg fragmented MP4 remux (-c:v copy, audio copy or AAC fallback) for non-native containers (.mkv, .flv, .ts, etc.) with seek via ?start=<sec>.",
+      "tier_3_live": "Ultrafast FFmpeg live fMP4 transcode (libx264 ultrafast zerolatency, capped 720p, optional --hwaccel + CPU fallback) for legacy codecs (.wmv, old .flv/.avi) with seek via ?start=<sec>."
+    },
+    "subtitles": {
+      "discovery": "Pairs sibling .vtt/.srt files matching video stem (exact match e.g. 'Lesson 1.vtt', language suffix e.g. 'Lesson 1.en.srt', 'Lesson 1.tr.vtt', or inside a 'Subs/' subfolder).",
+      "vtt_preference": "When both .vtt and .srt exist with the exact same normalized stem & language tag, automatically prefer .vtt and skip the duplicate .srt.",
+      "srt_to_vtt": "Pure-Go on-the-fly conversion to WebVTT with UTF-8 BOM stripping, CRLF normalization, comma-to-dot timestamps, and Turkish Windows-1254 / ISO-8859-9 fallback if invalid UTF-8 is detected."
+    },
+    "artifacts_serving": {
+      "download": "GET /api/artifacts/{id}/download (Content-Disposition: attachment)",
+      "inline_view": "GET /api/artifacts/{id}/view (allowed only for .pdf and audio .mp3/.m4a/.wav/.ogg/.flac with proper Content-Type and HTTP Range support for audio seeking)"
+    }
+  },
+  "tagging": {
+    "style": "Flat tags (no colors)",
+    "admin_only_mutations": true,
+    "inheritance": "Course tags apply to the course AND automatically match all videos inside that course when filtering videos by tag. Individual videos can also carry direct tags.",
+    "bulk_tagging": "Admin can select multiple videos (or multiple courses) via checkboxes and add/remove tags in one batch operation."
+  },
+  "playlists_and_progress": {
+    "playlists": {
+      "visibility": "Private to creator by default (is_public=0); creator can toggle 'Share with everyone' (is_public=1).",
+      "management": "Create, rename, edit description, toggle public/private, add/remove videos from any course or uncategorised list, reorder items, delete own playlist.",
+      "playback": "Sequential playback mode with Up-Next queue and auto-advance."
+    },
+    "watch_progress": {
+      "per_user": true,
+      "tracking": "Saves position_sec every ~5s during playback, on pause, and on end. Marks completed=1 at >=90% watched (or manual toggle). Shows resume timestamp, watched badge, and per-course completion progress bar."
+    }
+  },
+  "public_chat": {
+    "location": "Dedicated Chat tab in top navigation (with unread count indicator)",
+    "storage": "<data-dir>/chat.db",
+    "pinned_announcements": false,
+    "admin_identity": "Admin messages render a distinct Admin avatar and subtle ADMIN pill so announcements/messages from Admin stand out naturally.",
+    "video_course_sharing": "Users can attach a clickable Video or Course link card inside a chat message (via chat picker or 'Share to Chat' button on video/course views).",
+    "realtime": "SSE stream (/api/chat/events) broadcasts new messages, deletions, and flushes live to all connected users.",
+    "no_per_video_comments": true
+  },
+  "web_ui_views": [
+    "First-Run Admin Setup / Login Screen",
+    "Courses Tab (Stash-style card grid + list view, search, tag filter, progress bar, course count)",
+    "Course Detail View (Course tags, completion progress, collapsible naturally-sorted Sections listing videos + companion artifacts with Download & inline Open/Play for PDF/MP3, Admin 'Move to Uncategorised' toggle)",
+    "Videos / Uncategorised Tab (filter by All / Uncategorised / Course, search, tag filter, watched/subtitles filter, Admin multi-select bulk tagging bar)",
+    "Watch / Player View (HTML5 video player with 3-tier streaming, subtitle selector, speed 0.5x-2x, +/-10s skip & double-tap on touch, resume prompt/auto-resume, Add to Playlist, Share to Chat, Up-Next Course/Playlist queue, section companion artifacts)",
+    "Playlists Tab (My Playlists + Shared Playlists, item reordering, one-click Play All)",
+    "Chat Tab (Dedicated Public Chat with Admin avatar distinction, clickable Video/Course link cards, Admin delete & flush controls)",
+    "Admin Tab (Library Roots with host folder picker + scan mode + live SSE scan progress, Course/Uncategorised folder toggles, Batch Thumbnail generator, Flat Tag manager, User management up to 5 accounts, Chat DB flush controls)"
+  ]
+}

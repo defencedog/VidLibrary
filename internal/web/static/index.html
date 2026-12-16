@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>VidLibrary — Self-Hosted Educational Video Library</title>
+  <link rel="icon" type="image/svg+xml" href="/icon.svg">
+  <link rel="icon" type="image/png" href="/icon.png">
+  <link rel="apple-touch-icon" href="/icon.png">
+  <link rel="stylesheet" href="/style.css?v=2">
+</head>
+<body>
+  <!-- Toast notifications -->
+  <div id="toastContainer" class="toast-container"></div>
+
+  <!-- Auth / First-Run Setup View -->
+  <div id="authScreen" class="auth-screen hidden">
+    <div class="auth-card">
+      <div class="brand-hero">
+        <img src="/icon.svg" alt="VidLibrary" width="36" height="36" class="brand-logo brand-logo-lg">
+        <h1>VidLibrary</h1>
+      </div>
+      <p id="authSubtitle" class="muted">Sign in to access the video library</p>
+
+      <!-- First-run setup form -->
+      <form id="setupForm" class="stack hidden">
+        <div class="info-banner">First-time setup: create the initial <strong>Admin</strong> account.</div>
+        <label>Admin Username
+          <input type="text" id="setupUser" required minlength="2" autocomplete="username" placeholder="e.g. admin">
+        </label>
+        <label>Display Name
+          <input type="text" id="setupDisplay" placeholder="e.g. Usama">
+        </label>
+        <label>Password (min 4 chars)
+          <input type="password" id="setupPass" required minlength="4" autocomplete="new-password">
+        </label>
+        <label>Confirm Password
+          <input type="password" id="setupPass2" required minlength="4" autocomplete="new-password">
+        </label>
+        <button type="submit" class="btn btn-primary btn-block">Create Admin &amp; Enter</button>
+      </form>
+
+      <!-- Login form -->
+      <form id="loginForm" class="stack hidden">
+        <label>Username
+          <input type="text" id="loginUser" required autocomplete="username" placeholder="Username">
+        </label>
+        <label>Password
+          <input type="password" id="loginPass" required autocomplete="current-password" placeholder="Password">
+        </label>
+        <button type="submit" class="btn btn-primary btn-block">Sign In</button>
+      </form>
+
+      <div id="authError" class="error-box hidden"></div>
+    </div>
+  </div>
+
+  <!-- Main App Shell -->
+  <div id="appShell" class="app-shell hidden">
+    <header class="topbar">
+      <div class="topbar-left">
+        <button class="brand-btn" id="brandHomeBtn" title="Go to Courses">
+          <img src="/icon.svg" alt="VidLibrary" width="28" height="28" class="brand-logo">
+          <span class="brand-name">VidLibrary</span>
+        </button>
+        <nav class="nav-tabs" id="navTabs">
+          <button class="nav-tab active" data-tab="courses">Courses</button>
+          <button class="nav-tab" data-tab="videos">Videos</button>
+          <button class="nav-tab" data-tab="playlists">Playlists</button>
+          <button class="nav-tab" data-tab="chat">
+            Chat <span id="chatUnreadBadge" class="badge-dot hidden">0</span>
+          </button>
+          <button class="nav-tab admin-only hidden" data-tab="admin">Admin</button>
+        </nav>
+      </div>
+      <div class="topbar-right">
+        <button id="themeToggleBtn" class="icon-btn" title="Toggle Dark / Light Theme">☀</button>
+        <div class="user-chip" id="userChip">
+          <span class="avatar" id="userAvatar">U</span>
+          <span id="userLabel">User</span>
+          <span class="role-pill hidden" id="userRolePill">ADMIN</span>
+        </div>
+        <button id="logoutBtn" class="btn btn-ghost btn-sm">Sign Out</button>
+      </div>
+    </header>
+
+    <!-- Active scan progress banner (visible to admin when running) -->
+    <div id="scanBanner" class="scan-banner hidden">
+      <div class="scan-banner-info">
+        <span class="spinner"></span>
+        <span id="scanBannerText">Scanning...</span>
+      </div>
+      <div class="scan-banner-bar">
+        <div id="scanBannerFill" class="scan-banner-fill" style="width:0%"></div>
+      </div>
+      <button id="scanCancelBtn" class="btn btn-sm btn-ghost">Cancel</button>
+    </div>
+
+    <main id="mainContent" class="main-content"></main>
+  </div>
+
+  <!-- Modal Backdrop -->
+  <div id="modalBackdrop" class="modal-backdrop hidden">
+    <div id="modalDialog" class="modal-dialog">
+      <div class="modal-header">
+        <h3 id="modalTitle">Modal</h3>
+        <button id="modalCloseBtn" class="icon-btn" aria-label="Close">✕</button>
+      </div>
+      <div id="modalBody" class="modal-body"></div>
+      <div id="modalFooter" class="modal-footer"></div>
+    </div>
+  </div>
+
+  <script src="/app.js?v=2"></script>
+</body>
+</html>

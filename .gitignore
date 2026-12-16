@@ -1,0 +1,16 @@
+# Compiled binaries
+/vidlibrary
+/vidlibrary.exe
+dist/
+
+# Runtime databases & caches
+vidlibrary-data/
+*.db
+*.db-wal
+*.db-shm
+
+# Local planning, session notes & host-specific credentials
+requirements.draft.json
+plan.json
+session.txt
+AGENT.md

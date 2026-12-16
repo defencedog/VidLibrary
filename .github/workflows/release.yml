@@ -1,0 +1,64 @@
+name: Release Binaries
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag (e.g. v1.0.0)'
+        required: true
+        default: 'v1.0.0'
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      - name: Install FFmpeg for integration tests
+        run: sudo apt-get update && sudo apt-get install -y ffmpeg
+
+      - name: Run vet & full test suite
+        run: |
+          go vet ./...
+          go test -v ./...
+
+      - name: Cross-compile standalone binaries
+        run: |
+          mkdir -p dist
+          CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath -ldflags="-s -w" -o dist/vidlibrary-windows-amd64.exe ./cmd/vidlibrary
+          CGO_ENABLED=0 GOOS=linux   GOARCH=arm64 go build -trimpath -ldflags="-s -w" -o dist/vidlibrary-linux-arm64 ./cmd/vidlibrary
+          CGO_ENABLED=0 GOOS=linux   GOARCH=amd64 go build -trimpath -ldflags="-s -w" -o dist/vidlibrary-linux-amd64 ./cmd/vidlibrary
+          (cd dist && sha256sum vidlibrary-* > SHA256SUMS.txt)
+          ls -lh dist/
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          if [ "${GITHUB_EVENT_NAME}" = "workflow_dispatch" ]; then
+            TAG="${{ github.event.inputs.tag }}"
+          fi
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" dist/vidlibrary-windows-amd64.exe dist/vidlibrary-linux-arm64 dist/vidlibrary-linux-amd64 dist/SHA256SUMS.txt --clobber
+          else
+            gh release create "$TAG" \
+              dist/vidlibrary-windows-amd64.exe \
+              dist/vidlibrary-linux-arm64 \
+              dist/vidlibrary-linux-amd64 \
+              dist/SHA256SUMS.txt \
+              --title "VidLibrary $TAG" \
+              --generate-notes
+          fi

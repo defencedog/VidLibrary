@@ -1,0 +1,67 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" role="img" aria-label="VidLibrary Icon">
+  <defs>
+    <linearGradient id="bgGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#0f172a"/>
+      <stop offset="55%" stop-color="#162238"/>
+      <stop offset="100%" stop-color="#0b1320"/>
+    </linearGradient>
+    <radialGradient id="glowGrad" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#38bdf8" stop-opacity="0.28"/>
+      <stop offset="100%" stop-color="#38bdf8" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="cyanGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#38bdf8"/>
+      <stop offset="100%" stop-color="#0284c7"/>
+    </linearGradient>
+    <linearGradient id="spine1Grad" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#334155"/>
+      <stop offset="100%" stop-color="#1e293b"/>
+    </linearGradient>
+    <linearGradient id="spine2Grad" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#475569"/>
+      <stop offset="100%" stop-color="#273449"/>
+    </linearGradient>
+    <linearGradient id="shelfGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#38bdf8" stop-opacity="0.30"/>
+      <stop offset="50%" stop-color="#38bdf8" stop-opacity="0.92"/>
+      <stop offset="100%" stop-color="#0284c7" stop-opacity="0.30"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Rounded app tile background -->
+  <rect x="16" y="16" width="480" height="480" rx="108" fill="url(#bgGrad)"/>
+  <rect x="22" y="22" width="468" height="468" rx="102" fill="none" stroke="#38bdf8" stroke-opacity="0.25" stroke-width="4"/>
+
+  <!-- Soft ambient cyan glow behind play badge -->
+  <circle cx="332" cy="252" r="158" fill="url(#glowGrad)"/>
+
+  <!-- Library book/course spines (left side) -->
+  <!-- Spine 1 -->
+  <rect x="86" y="120" width="56" height="246" rx="14" fill="url(#spine1Grad)" stroke="#64748b" stroke-opacity="0.45" stroke-width="3"/>
+  <rect x="98" y="150" width="32" height="10" rx="5" fill="#38bdf8" fill-opacity="0.80"/>
+  <rect x="98" y="324" width="32" height="8" rx="4" fill="#94a3b8" fill-opacity="0.50"/>
+
+  <!-- Spine 2 (taller center-left course binder) -->
+  <rect x="156" y="98" width="60" height="268" rx="14" fill="url(#spine2Grad)" stroke="#94a3b8" stroke-opacity="0.45" stroke-width="3"/>
+  <rect x="170" y="130" width="32" height="12" rx="6" fill="#e2e8f0" fill-opacity="0.88"/>
+  <rect x="170" y="154" width="32" height="8" rx="4" fill="#38bdf8" fill-opacity="0.72"/>
+  <rect x="170" y="326" width="32" height="8" rx="4" fill="#94a3b8" fill-opacity="0.52"/>
+
+  <!-- Spine 3 (subtle tilted volume behind play badge) -->
+  <g transform="rotate(-11 258 242)">
+    <rect x="234" y="128" width="54" height="236" rx="14" fill="url(#spine1Grad)" stroke="#64748b" stroke-opacity="0.40" stroke-width="3"/>
+    <rect x="246" y="158" width="30" height="10" rx="5" fill="#38bdf8" fill-opacity="0.55"/>
+  </g>
+
+  <!-- Library shelf bar -->
+  <rect x="74" y="384" width="364" height="16" rx="8" fill="url(#shelfGrad)"/>
+
+  <!-- Media Play Badge (pure SVG shadow + cyan squircle + rounded white play triangle) -->
+  <rect x="238" y="168" width="194" height="194" rx="48" fill="#020617" fill-opacity="0.45"/>
+  <rect x="234" y="156" width="194" height="194" rx="48" fill="url(#cyanGrad)"/>
+  <rect x="240" y="162" width="182" height="182" rx="42" fill="none" stroke="#ffffff" stroke-opacity="0.32" stroke-width="3"/>
+
+  <!-- Play triangle shadow + crisp white play icon -->
+  <path d="M306 215.5 C306 207.5 314.8 202.6 321.6 206.8 L380.2 243.3 C386.6 247.3 386.6 256.7 380.2 260.7 L321.6 297.2 C314.8 301.4 306 296.5 306 288.5 Z" fill="#0369a1" fill-opacity="0.38" transform="translate(0,4)"/>
+  <path d="M306 215.5 C306 207.5 314.8 202.6 321.6 206.8 L380.2 243.3 C386.6 247.3 386.6 256.7 380.2 260.7 L321.6 297.2 C314.8 301.4 306 296.5 306 288.5 Z" fill="#ffffff"/>
+</svg>
