@@ -59,6 +59,11 @@
 |---|---|
 | ![Public Chat Tab](docs/screenshots/public-chat.png) | ![Admin Dashboard](docs/screenshots/admin-panel.png) |
 
+### 📱 Responsive Mobile UI & Collapsible Burger Menu
+<p align="center">
+  <img src="docs/screenshots/mobile-menu.png" alt="Mobile Responsive UI and Burger Menu" width="320">
+</p>
+
 ---
 
 ## ✨ Key Capabilities
