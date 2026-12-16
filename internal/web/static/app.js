@@ -135,7 +135,19 @@
   function applyTheme(theme) {
     document.documentElement.setAttribute('data-theme', theme);
     localStorage.setItem('vidlibrary_theme', theme);
-    $('#themeToggleBtn').textContent = theme === 'dark' ? '☀' : '☾';
+    const icon = $('#themeToggleIcon');
+    const text = $('#themeToggleText');
+    if (icon) icon.textContent = theme === 'dark' ? '☀' : '☾';
+    if (text) text.textContent = theme === 'dark' ? 'Light Mode' : 'Dark Mode';
+  }
+
+  function setMenuOpen(open) {
+    const dd = $('#menuDropdown');
+    const btn = $('#menuToggleBtn');
+    if (!dd || !btn) return;
+    dd.classList.toggle('hidden', !open);
+    btn.classList.toggle('open', open);
+    btn.setAttribute('aria-expanded', open ? 'true' : 'false');
   }
 
   // --- Modal Helper ---
@@ -180,6 +192,24 @@
     for (const btn of document.querySelectorAll('.nav-tab')) {
       btn.addEventListener('click', () => switchTab(btn.dataset.tab));
     }
+
+    // Burger menu interactions
+    $('#menuToggleBtn').addEventListener('click', (e) => {
+      e.stopPropagation();
+      const dd = $('#menuDropdown');
+      setMenuOpen(dd.classList.contains('hidden'));
+    });
+    $('#menuAdminBtn').addEventListener('click', () => {
+      setMenuOpen(false);
+      switchTab('admin');
+    });
+    document.addEventListener('click', (e) => {
+      const wrap = $('#menuWrap');
+      if (wrap && !wrap.contains(e.target)) setMenuOpen(false);
+    });
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') setMenuOpen(false);
+    });
 
     try {
       const status = await api('/api/auth/status');
@@ -260,6 +290,7 @@
   }
 
   async function handleLogout() {
+    setMenuOpen(false);
     try { await api('/api/auth/logout', { method: 'POST' }); } catch (_) {}
     state.user = null;
     state.chatMessages = [];
@@ -385,11 +416,14 @@
 
   // --- Navigation ---
   function switchTab(tab) {
+    setMenuOpen(false);
     stopWatchProgressTimer();
     state.activeTab = tab;
     for (const btn of document.querySelectorAll('.nav-tab')) {
       btn.classList.toggle('active', btn.dataset.tab === tab);
     }
+    const adminMenuBtn = $('#menuAdminBtn');
+    if (adminMenuBtn) adminMenuBtn.classList.toggle('active', tab === 'admin');
     if (tab === 'chat') {
       state.chatUnread = 0;
       updateChatBadge();
