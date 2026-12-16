@@ -7,7 +7,7 @@
   <link rel="icon" type="image/svg+xml" href="/icon.svg">
   <link rel="icon" type="image/png" href="/icon.png">
   <link rel="apple-touch-icon" href="/icon.png">
-  <link rel="stylesheet" href="/style.css?v=3">
+  <link rel="stylesheet" href="/style.css?v=4">
 </head>
 <body>
   <!-- Toast notifications -->
@@ -58,20 +58,18 @@
   <!-- Main App Shell -->
   <div id="appShell" class="app-shell hidden">
     <header class="topbar">
-      <div class="topbar-left">
-        <button class="brand-btn" id="brandHomeBtn" title="Go to Courses">
-          <img src="/icon.svg" alt="VidLibrary" width="28" height="28" class="brand-logo">
-          <span class="brand-name">VidLibrary</span>
+      <button class="brand-btn" id="brandHomeBtn" title="Go to Courses">
+        <img src="/icon.svg" alt="VidLibrary" width="28" height="28" class="brand-logo">
+        <span class="brand-name">VidLibrary</span>
+      </button>
+      <nav class="nav-tabs" id="navTabs">
+        <button class="nav-tab active" data-tab="courses">Courses</button>
+        <button class="nav-tab" data-tab="videos">Videos</button>
+        <button class="nav-tab" data-tab="playlists">Playlists</button>
+        <button class="nav-tab" data-tab="chat">
+          Chat <span id="chatUnreadBadge" class="badge-dot hidden">0</span>
         </button>
-        <nav class="nav-tabs" id="navTabs">
-          <button class="nav-tab active" data-tab="courses">Courses</button>
-          <button class="nav-tab" data-tab="videos">Videos</button>
-          <button class="nav-tab" data-tab="playlists">Playlists</button>
-          <button class="nav-tab" data-tab="chat">
-            Chat <span id="chatUnreadBadge" class="badge-dot hidden">0</span>
-          </button>
-        </nav>
-      </div>
+      </nav>
       <div class="topbar-right">
         <div class="menu-wrap" id="menuWrap">
           <button id="menuToggleBtn" class="icon-btn burger-btn" aria-label="Menu" aria-expanded="false" aria-haspopup="menu" title="Menu">☰</button>
@@ -129,6 +127,6 @@
     </div>
   </div>
 
-  <script src="/app.js?v=3"></script>
+  <script src="/app.js?v=4"></script>
 </body>
 </html>
