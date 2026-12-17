@@ -45,7 +45,7 @@
 
 ## 📸 Screenshots
 
-### 🗂️ Courses Gallery, Continue Watching & Flat Tag Filters
+### 🗂️ Courses Gallery, Continue Watching, Collapsible Tag Bar & `Docs Only` Badge
 ![Courses Grid and Continue Watching](docs/screenshots/courses-grid.png)
 
 ### 📖 Course Detail — Naturally-Sorted Sections, Progress & Inline PDF / Audio Artifacts
@@ -55,11 +55,14 @@
 ![Video Player with Subtitles and Queue](docs/screenshots/video-player.png)
 
 ### 💬 Dedicated Public Chat (`chat.db`) & ⚙️ Admin Dashboard
-| Public Chat (Admin Avatar & Course/Video Link Cards) | Admin Dashboard (Roots, Folder Toggles, Tags, Users & Chat Flush) |
+| Public Chat (Admin Avatar & Course/Video Link Cards) | Admin Dashboard (Roots, Scan, Clean Orphans & Compact DB) |
 |---|---|
 | ![Public Chat Tab](docs/screenshots/public-chat.png) | ![Admin Dashboard](docs/screenshots/admin-panel.png) |
 
-### 📱 Responsive Mobile UI & Collapsible Burger Menu
+### 🩺 Admin Health Diagnostics (DB Sizes, Zero-Duration Videos & Docs-Only Courses)
+![Admin Health Diagnostics](docs/screenshots/admin-health.png)
+
+### 📱 Responsive Mobile UI, Collapsible Burger Menu & Compact Tag Bar
 <p align="center">
   <img src="docs/screenshots/mobile-menu.png" alt="Mobile Responsive UI and Burger Menu" width="320">
 </p>
