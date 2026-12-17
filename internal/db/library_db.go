@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
@@ -962,6 +963,49 @@ func (d *LibraryDB) DeleteTag(id int64) error {
 	return err
 }
 
+// MergeTags moves all course_tags and video_tags from sourceTagID to targetTagID
+// (deduplicating overlaps via INSERT OR IGNORE) and deletes sourceTagID atomically.
+func (d *LibraryDB) MergeTags(sourceTagID, targetTagID int64) (coursesMoved, videosMoved int64, err error) {
+	if sourceTagID <= 0 || targetTagID <= 0 {
+		return 0, 0, errors.New("valid source_tag_id and target_tag_id are required")
+	}
+	if sourceTagID == targetTagID {
+		return 0, 0, errors.New("cannot merge a tag into itself")
+	}
+
+	tx, err := d.SQL.Begin()
+	if err != nil {
+		return 0, 0, err
+	}
+	defer tx.Rollback()
+
+	var exists int
+	if err := tx.QueryRow(`SELECT COUNT(*) FROM tags WHERE id IN (?, ?)`, sourceTagID, targetTagID).Scan(&exists); err != nil {
+		return 0, 0, err
+	}
+	if exists != 2 {
+		return 0, 0, ErrNotFound
+	}
+
+	rc, err := tx.Exec(`INSERT OR IGNORE INTO course_tags (course_id, tag_id) SELECT course_id, ? FROM course_tags WHERE tag_id = ?`, targetTagID, sourceTagID)
+	if err != nil {
+		return 0, 0, err
+	}
+	rv, err := tx.Exec(`INSERT OR IGNORE INTO video_tags (video_id, tag_id) SELECT video_id, ? FROM video_tags WHERE tag_id = ?`, targetTagID, sourceTagID)
+	if err != nil {
+		return 0, 0, err
+	}
+	if _, err := tx.Exec(`DELETE FROM tags WHERE id = ?`, sourceTagID); err != nil {
+		return 0, 0, err
+	}
+	if err := tx.Commit(); err != nil {
+		return 0, 0, err
+	}
+	coursesMoved, _ = rc.RowsAffected()
+	videosMoved, _ = rv.RowsAffected()
+	return coursesMoved, videosMoved, nil
+}
+
 func (d *LibraryDB) SetCourseTags(courseID int64, tagIDs []int64) error {
 	tx, err := d.SQL.Begin()
 	if err != nil {
@@ -1110,11 +1154,12 @@ func placeholders(n int) string {
 // --- Courses & Videos Queries ---
 
 type CourseFilter struct {
-	UserID int64
-	RootID int64
-	Query  string
-	TagIDs []int64
-	Sort   string // "name", "recent", "videos", "duration"
+	UserID       int64
+	RootID       int64
+	Query        string
+	TagIDs       []int64
+	UntaggedOnly bool
+	Sort         string // "name", "recent", "videos", "duration"
 }
 
 func (d *LibraryDB) ListCourses(f CourseFilter) ([]Course, error) {
@@ -1131,9 +1176,13 @@ func (d *LibraryDB) ListCourses(f CourseFilter) ([]Course, error) {
 		conds = append(conds, `(c.name LIKE ? OR c.description LIKE ? OR EXISTS (SELECT 1 FROM course_tags ct JOIN tags t ON t.id = ct.tag_id WHERE ct.course_id = c.id AND t.name LIKE ?))`)
 		args = append(args, like, like, like)
 	}
-	for _, tid := range f.TagIDs {
-		conds = append(conds, `EXISTS (SELECT 1 FROM course_tags ct WHERE ct.course_id = c.id AND ct.tag_id = ?)`)
-		args = append(args, tid)
+	if f.UntaggedOnly {
+		conds = append(conds, `NOT EXISTS (SELECT 1 FROM course_tags ct WHERE ct.course_id = c.id)`)
+	} else {
+		for _, tid := range f.TagIDs {
+			conds = append(conds, `EXISTS (SELECT 1 FROM course_tags ct WHERE ct.course_id = c.id AND ct.tag_id = ?)`)
+			args = append(args, tid)
+		}
 	}
 
 	orderBy := "c.name COLLATE NOCASE ASC"
@@ -1230,6 +1279,7 @@ type VideoFilter struct {
 	OnlyUncat    bool   // course_id IS NULL
 	Query        string
 	TagIDs       []int64 // matches video direct tag OR parent course tag
+	UntaggedOnly bool    // matches videos with neither direct tags nor course-inherited tags
 	HasSubtitles bool
 	Watched      string // "", "watched", "unwatched", "in_progress"
 	Sort         string // "course", "name", "recent", "duration", "size"
@@ -1257,9 +1307,13 @@ func (d *LibraryDB) ListVideos(f VideoFilter) ([]Video, int, error) {
 		conds = append(conds, `(v.title LIKE ? OR v.filename LIKE ? OR v.section_name LIKE ? OR COALESCE(c.name, '') LIKE ? OR EXISTS (SELECT 1 FROM video_tags vt JOIN tags t ON t.id = vt.tag_id WHERE vt.video_id = v.id AND t.name LIKE ?) OR EXISTS (SELECT 1 FROM course_tags ct JOIN tags t ON t.id = ct.tag_id WHERE ct.course_id = v.course_id AND t.name LIKE ?))`)
 		args = append(args, like, like, like, like, like, like)
 	}
-	for _, tid := range f.TagIDs {
-		conds = append(conds, `(EXISTS (SELECT 1 FROM video_tags vt WHERE vt.video_id = v.id AND vt.tag_id = ?) OR (v.course_id IS NOT NULL AND EXISTS (SELECT 1 FROM course_tags ct WHERE ct.course_id = v.course_id AND ct.tag_id = ?)))`)
-		args = append(args, tid, tid)
+	if f.UntaggedOnly {
+		conds = append(conds, `NOT EXISTS (SELECT 1 FROM video_tags vt WHERE vt.video_id = v.id) AND (v.course_id IS NULL OR NOT EXISTS (SELECT 1 FROM course_tags ct WHERE ct.course_id = v.course_id))`)
+	} else {
+		for _, tid := range f.TagIDs {
+			conds = append(conds, `(EXISTS (SELECT 1 FROM video_tags vt WHERE vt.video_id = v.id AND vt.tag_id = ?) OR (v.course_id IS NOT NULL AND EXISTS (SELECT 1 FROM course_tags ct WHERE ct.course_id = v.course_id AND ct.tag_id = ?)))`)
+			args = append(args, tid, tid)
+		}
 	}
 	if f.HasSubtitles {
 		conds = append(conds, `EXISTS (SELECT 1 FROM subtitles s WHERE s.video_id = v.id)`)
@@ -1875,4 +1929,184 @@ func (d *LibraryDB) PruneMissing() (int64, error) {
 func (d *LibraryDB) MarkVideoThumbReady(videoID int64) error {
 	_, err := d.SQL.Exec(`UPDATE videos SET thumb_ready = 1 WHERE id = ?`, videoID)
 	return err
+}
+
+func (d *LibraryDB) ListAllVideoIDs() (map[int64]struct{}, error) {
+	rows, err := d.SQL.Query(`SELECT id FROM videos`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	ids := make(map[int64]struct{})
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		ids[id] = struct{}{}
+	}
+	return ids, rows.Err()
+}
+
+// ScanOrphanThumbs inspects thumbsDir for <id>.jpg files without a matching videos row (ignoring *.tmp* files).
+func (d *LibraryDB) ScanOrphanThumbs(thumbsDir string) (paths []string, totalBytes int64, err error) {
+	if strings.TrimSpace(thumbsDir) == "" {
+		return nil, 0, nil
+	}
+	entries, err := os.ReadDir(thumbsDir)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return nil, 0, nil
+		}
+		return nil, 0, err
+	}
+	activeIDs, err := d.ListAllVideoIDs()
+	if err != nil {
+		return nil, 0, err
+	}
+	for _, de := range entries {
+		if de.IsDir() {
+			continue
+		}
+		name := de.Name()
+		if !strings.HasSuffix(strings.ToLower(name), ".jpg") || strings.Contains(strings.ToLower(name), ".tmp") {
+			continue
+		}
+		stem := strings.TrimSuffix(name, filepath.Ext(name))
+		vidID, perr := strconv.ParseInt(stem, 10, 64)
+		if perr != nil || vidID <= 0 {
+			continue
+		}
+		if _, ok := activeIDs[vidID]; !ok {
+			full := filepath.Join(thumbsDir, name)
+			if fi, serr := de.Info(); serr == nil {
+				totalBytes += fi.Size()
+			}
+			paths = append(paths, full)
+		}
+	}
+	return paths, totalBytes, nil
+}
+
+// CleanOrphanThumbs deletes orphaned <id>.jpg thumbnails on disk without touching *.tmp* files.
+func (d *LibraryDB) CleanOrphanThumbs(thumbsDir string) (deleted int, reclaimedBytes int64, err error) {
+	orphans, _, err := d.ScanOrphanThumbs(thumbsDir)
+	if err != nil {
+		return 0, 0, err
+	}
+	for _, p := range orphans {
+		var sz int64
+		if fi, serr := os.Stat(p); serr == nil {
+			sz = fi.Size()
+		}
+		if rerr := os.Remove(p); rerr == nil {
+			deleted++
+			reclaimedBytes += sz
+		}
+	}
+	return deleted, reclaimedBytes, nil
+}
+
+func fileSizeIfExists(path string) int64 {
+	if fi, err := os.Stat(path); err == nil {
+		return fi.Size()
+	}
+	return 0
+}
+
+// Compact runs WAL checkpoint + VACUUM + WAL checkpoint on library.db and reports combined DB+WAL size before & after.
+func (d *LibraryDB) Compact() (beforeBytes, afterBytes int64, err error) {
+	beforeBytes = fileSizeIfExists(d.Path) + fileSizeIfExists(d.Path+"-wal")
+	if _, err := d.SQL.Exec(`PRAGMA wal_checkpoint(TRUNCATE)`); err != nil {
+		return beforeBytes, beforeBytes, fmt.Errorf("wal_checkpoint before vacuum: %w", err)
+	}
+	if _, err := d.SQL.Exec(`VACUUM`); err != nil {
+		return beforeBytes, beforeBytes, fmt.Errorf("vacuum: %w", err)
+	}
+	_, _ = d.SQL.Exec(`PRAGMA wal_checkpoint(TRUNCATE)`)
+	afterBytes = fileSizeIfExists(d.Path) + fileSizeIfExists(d.Path+"-wal")
+	return beforeBytes, afterBytes, nil
+}
+
+type ZeroDurationVideo struct {
+	ID         int64  `json:"id"`
+	Title      string `json:"title"`
+	CourseName string `json:"course_name"`
+	FilePath   string `json:"file_path"`
+	Ext        string `json:"ext"`
+	SizeBytes  int64  `json:"size_bytes"`
+}
+
+type DocsOnlyCourse struct {
+	ID            int64  `json:"id"`
+	Name          string `json:"name"`
+	RootLabel     string `json:"root_label"`
+	ArtifactCount int    `json:"artifact_count"`
+	DirPath       string `json:"dir_path"`
+}
+
+type HealthDiagnostics struct {
+	LibraryDBBytes      int64               `json:"library_db_bytes"`
+	LibraryWALBytes     int64               `json:"library_wal_bytes"`
+	ChatDBBytes         int64               `json:"chat_db_bytes"`
+	OrphanThumbCount    int                 `json:"orphan_thumb_count"`
+	OrphanThumbBytes    int64               `json:"orphan_thumb_bytes"`
+	UntaggedCourseCount int                 `json:"untagged_course_count"`
+	UntaggedVideoCount  int                 `json:"untagged_video_count"`
+	ZeroDurationVideos  []ZeroDurationVideo `json:"zero_duration_videos"`
+	DocsOnlyCourses     []DocsOnlyCourse    `json:"docs_only_courses"`
+}
+
+func (d *LibraryDB) GetHealthDiagnostics(thumbsDir, chatDBPath string) (HealthDiagnostics, error) {
+	h := HealthDiagnostics{
+		LibraryDBBytes:     fileSizeIfExists(d.Path),
+		LibraryWALBytes:    fileSizeIfExists(d.Path + "-wal"),
+		ChatDBBytes:        fileSizeIfExists(chatDBPath) + fileSizeIfExists(chatDBPath+"-wal"),
+		ZeroDurationVideos: []ZeroDurationVideo{},
+		DocsOnlyCourses:    []DocsOnlyCourse{},
+	}
+
+	if orphans, obytes, err := d.ScanOrphanThumbs(thumbsDir); err == nil {
+		h.OrphanThumbCount = len(orphans)
+		h.OrphanThumbBytes = obytes
+	}
+
+	_ = d.SQL.QueryRow(`SELECT COUNT(*) FROM courses c WHERE c.missing_flag = 0 AND NOT EXISTS (SELECT 1 FROM course_tags ct WHERE ct.course_id = c.id)`).Scan(&h.UntaggedCourseCount)
+	_ = d.SQL.QueryRow(`SELECT COUNT(*) FROM videos v WHERE v.missing_flag = 0 AND NOT EXISTS (SELECT 1 FROM video_tags vt WHERE vt.video_id = v.id) AND (v.course_id IS NULL OR NOT EXISTS (SELECT 1 FROM course_tags ct WHERE ct.course_id = v.course_id))`).Scan(&h.UntaggedVideoCount)
+
+	zRows, err := d.SQL.Query(`
+		SELECT v.id, v.title, COALESCE(c.name, ''), v.file_path, v.ext, v.size_bytes
+		FROM videos v
+		LEFT JOIN courses c ON c.id = v.course_id
+		WHERE v.missing_flag = 0 AND v.probed = 1 AND v.duration_sec <= 0
+		ORDER BY v.file_path ASC
+		LIMIT 200`)
+	if err == nil {
+		defer zRows.Close()
+		for zRows.Next() {
+			var zv ZeroDurationVideo
+			if err := zRows.Scan(&zv.ID, &zv.Title, &zv.CourseName, &zv.FilePath, &zv.Ext, &zv.SizeBytes); err == nil {
+				h.ZeroDurationVideos = append(h.ZeroDurationVideos, zv)
+			}
+		}
+	}
+
+	dRows, err := d.SQL.Query(`
+		SELECT c.id, c.name, r.label, c.artifact_count, c.dir_path
+		FROM courses c
+		JOIN library_roots r ON r.id = c.root_id
+		WHERE c.missing_flag = 0 AND c.video_count = 0
+		ORDER BY c.name COLLATE NOCASE ASC
+		LIMIT 200`)
+	if err == nil {
+		defer dRows.Close()
+		for dRows.Next() {
+			var dc DocsOnlyCourse
+			if err := dRows.Scan(&dc.ID, &dc.Name, &dc.RootLabel, &dc.ArtifactCount, &dc.DirPath); err == nil {
+				h.DocsOnlyCourses = append(h.DocsOnlyCourses, dc)
+			}
+		}
+	}
+
+	return h, nil
 }

@@ -191,7 +191,54 @@ func (s *Server) handleAdminPrune(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"pruned": n})
+	removedThumbs, reclaimedBytes, _ := s.ldb.CleanOrphanThumbs(s.cfg.ThumbsDir())
+	writeJSON(w, http.StatusOK, map[string]any{
+		"pruned":                n,
+		"orphan_thumbs_removed": removedThumbs,
+		"reclaimed_bytes":       reclaimedBytes,
+	})
+}
+
+func (s *Server) handleAdminCleanOrphanThumbs(w http.ResponseWriter, r *http.Request) {
+	removed, reclaimedBytes, err := s.ldb.CleanOrphanThumbs(s.cfg.ThumbsDir())
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"removed":         removed,
+		"reclaimed_bytes": reclaimedBytes,
+	})
+}
+
+func (s *Server) handleAdminCompactDB(w http.ResponseWriter, r *http.Request) {
+	if st := s.scanner.Status(); st.Running {
+		writeError(w, http.StatusConflict, "cannot compact database while a scan or thumbnail job is running")
+		return
+	}
+	before, after, err := s.ldb.Compact()
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	saved := before - after
+	if saved < 0 {
+		saved = 0
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"before_bytes": before,
+		"after_bytes":  after,
+		"saved_bytes":  saved,
+	})
+}
+
+func (s *Server) handleAdminHealth(w http.ResponseWriter, r *http.Request) {
+	h, err := s.ldb.GetHealthDiagnostics(s.cfg.ThumbsDir(), s.cfg.ChatDBPath())
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"health": h})
 }
 
 // --- Flat Tag Management (Admin Only) ---
@@ -243,6 +290,27 @@ func (s *Server) handleAdminDeleteTag(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+}
+
+func (s *Server) handleAdminMergeTags(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		SourceTagID int64 `json:"source_tag_id"`
+		TargetTagID int64 `json:"target_tag_id"`
+	}
+	if err := decodeJSON(r, &req); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid json")
+		return
+	}
+	coursesMoved, videosMoved, err := s.ldb.MergeTags(req.SourceTagID, req.TargetTagID)
+	if err != nil {
+		mapDBErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok":            true,
+		"courses_moved": coursesMoved,
+		"videos_moved":  videosMoved,
+	})
 }
 
 func (s *Server) handleAdminSetCourseTags(w http.ResponseWriter, r *http.Request) {

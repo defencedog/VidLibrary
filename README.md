@@ -76,10 +76,12 @@
 - **Instant Course ↔ Uncategorised Toggle**: Admin can move any individual folder (e.g., a folder of loose clips inside a Courses root) between **Course** and **Uncategorised** in the UI; the override persists across future rescans.
 - **Fast Two-Phase Incremental Scan**: Phase 1 walks directories and upserts changed/new files in seconds (skipping unchanged `path + size + mtime`); Phase 2 probes codecs/durations concurrently via `ffprobe` with live SSE progress.
 - **Lazy Thumbnails + Batch Option**: Static JPEG thumbnails are extracted lazily on first view and cached in `<data-dir>/thumbs/`, with an optional Admin button to batch-generate all missing thumbnails in the background.
+- **Admin Health Diagnostics & Maintenance**: Built-in **Health** panel tracking DB/WAL sizes, orphaned thumbnail cleanup (also automatic during **Prune Missing**), one-click **Compact DB (`VACUUM`)**, zero-duration/corrupt video detection, and **Docs Only** (`0-video`) folder identification.
 
 ### 🏷️ Stash-Inspired Flat Tagging (Admin-Only)
-- Clean, distraction-free **flat tags** (no color clutter).
-- Tag **whole Courses** (automatically applies when filtering both Courses and individual Videos inside those courses) or tag **individual videos** with multi-select **bulk tagging** for uncategorised libraries.
+- Clean, distraction-free **flat tags** (no color clutter) in a **collapsible, searchable Tag Bar** with an **`Untagged Only`** filter for fast catalog triage across large libraries.
+- Tag **whole Courses** (automatically applies when filtering both Courses and individual Videos inside those courses) or tag **individual videos** with searchable single/bulk tagging modals.
+- Rename, delete, or **merge duplicate tags** (atomically re-pointing all course and video assignments).
 
 ### 🎥 3-Tier Streaming & Subtitles
 | Tier | Trigger | Behavior |

@@ -144,9 +144,13 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("POST /api/admin/scan/cancel", s.auth.RequireAdmin(s.handleAdminCancelScan))
 	s.mux.HandleFunc("GET /api/admin/scan/events", s.auth.RequireAdmin(s.handleAdminScanEvents))
 	s.mux.HandleFunc("POST /api/admin/thumbs/batch", s.auth.RequireAdmin(s.handleAdminThumbBatch))
+	s.mux.HandleFunc("POST /api/admin/thumbs/clean-orphans", s.auth.RequireAdmin(s.handleAdminCleanOrphanThumbs))
+	s.mux.HandleFunc("POST /api/admin/db/compact", s.auth.RequireAdmin(s.handleAdminCompactDB))
+	s.mux.HandleFunc("GET /api/admin/health", s.auth.RequireAdmin(s.handleAdminHealth))
 	s.mux.HandleFunc("POST /api/admin/prune", s.auth.RequireAdmin(s.handleAdminPrune))
 
 	s.mux.HandleFunc("POST /api/admin/tags", s.auth.RequireAdmin(s.handleAdminCreateTag))
+	s.mux.HandleFunc("POST /api/admin/tags/merge", s.auth.RequireAdmin(s.handleAdminMergeTags))
 	s.mux.HandleFunc("PUT /api/admin/tags/{id}", s.auth.RequireAdmin(s.handleAdminRenameTag))
 	s.mux.HandleFunc("DELETE /api/admin/tags/{id}", s.auth.RequireAdmin(s.handleAdminDeleteTag))
 	s.mux.HandleFunc("PUT /api/admin/courses/{id}/tags", s.auth.RequireAdmin(s.handleAdminSetCourseTags))

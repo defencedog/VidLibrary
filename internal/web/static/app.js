@@ -15,8 +15,8 @@
     adminSubtab: 'roots',
 
     // Filters
-    courseFilter: { q: '', rootId: '', tags: new Set(), sort: 'name' },
-    videoFilter: { q: '', rootId: '', uncategorised: false, tags: new Set(), subtitles: false, watched: '', sort: 'course', view: 'grid', limit: 60, offset: 0 },
+    courseFilter: { q: '', rootId: '', tags: new Set(), untagged: false, tagsOpen: false, tagQuery: '', sort: 'name' },
+    videoFilter: { q: '', rootId: '', uncategorised: false, tags: new Set(), untagged: false, tagsOpen: false, tagQuery: '', subtitles: false, watched: '', sort: 'course', view: 'grid', limit: 60, offset: 0 },
     selectedCourses: new Set(),
     selectedVideos: new Set(),
 
@@ -440,6 +440,96 @@
   }
 
   // =========================================================================
+  // COLLAPSIBLE + SEARCHABLE TAG BAR HELPER (Courses & Videos)
+  // =========================================================================
+  function renderCollapsibleTagBarHTML(prefix, filter, countField) {
+    const tagById = new Map(state.tags.map((t) => [t.id, t]));
+    const selectedTags = [...filter.tags].map((id) => tagById.get(id)).filter(Boolean);
+    const hasActive = filter.untagged || selectedTags.length > 0;
+    const qLower = (filter.tagQuery || '').toLowerCase().trim();
+
+    return `
+      <div class="tag-filter-wrap" id="${prefix}TagWrap">
+        <div class="tag-filter-head">
+          <button type="button" class="btn btn-xs ${filter.tagsOpen || selectedTags.length ? 'btn-primary' : ''}" id="${prefix}ToggleTagsBtn">
+            🏷 Tags (${state.tags.length}) ${filter.tagsOpen ? '▴' : '▾'}
+          </button>
+          <button type="button" class="tag-chip ${filter.untagged ? 'active' : ''}" id="${prefix}UntaggedBtn">Untagged Only</button>
+          ${selectedTags.map((t) => `
+            <button type="button" class="tag-chip active" data-rm-active-tag="${t.id}" title="Remove tag filter">
+              ${esc(t.name)} ✕
+            </button>`).join('')}
+          ${hasActive ? `<button type="button" class="btn btn-xs btn-ghost" id="${prefix}ClearTagsBtn">Clear</button>` : ''}
+        </div>
+        <div class="tag-drawer ${filter.tagsOpen ? '' : 'hidden'}" id="${prefix}TagDrawer">
+          <input type="search" id="${prefix}TagSearchIn" placeholder="Search ${state.tags.length} tags..." value="${esc(filter.tagQuery || '')}">
+          <div class="tag-drawer-grid" id="${prefix}TagGrid">
+            ${state.tags.length === 0 ? `<span class="muted small">No tags created yet.</span>` : state.tags.map((t) => {
+              const hidden = qLower && !t.name.toLowerCase().includes(qLower) ? 'hidden' : '';
+              return `<button type="button" class="tag-chip ${filter.tags.has(t.id) ? 'active' : ''} ${hidden}" data-tag-id="${t.id}" data-tag-name="${esc(t.name.toLowerCase())}">${esc(t.name)} <span class="muted">(${t[countField] || 0})</span></button>`;
+            }).join('')}
+          </div>
+        </div>
+      </div>`;
+  }
+
+  function wireCollapsibleTagBar(main, prefix, filter, onChange) {
+    const toggleBtn = $(`#${prefix}ToggleTagsBtn`, main);
+    const drawer = $(`#${prefix}TagDrawer`, main);
+    const searchIn = $(`#${prefix}TagSearchIn`, main);
+    const grid = $(`#${prefix}TagGrid`, main);
+
+    if (toggleBtn && drawer) {
+      toggleBtn.addEventListener('click', () => {
+        filter.tagsOpen = !filter.tagsOpen;
+        drawer.classList.toggle('hidden', !filter.tagsOpen);
+        toggleBtn.innerHTML = `🏷 Tags (${state.tags.length}) ${filter.tagsOpen ? '▴' : '▾'}`;
+        if (filter.tagsOpen && searchIn) searchIn.focus();
+      });
+    }
+    if (searchIn && grid) {
+      searchIn.addEventListener('input', (e) => {
+        filter.tagQuery = e.target.value;
+        const q = filter.tagQuery.toLowerCase().trim();
+        for (const chip of grid.querySelectorAll('.tag-chip')) {
+          chip.classList.toggle('hidden', q !== '' && !chip.dataset.tagName.includes(q));
+        }
+      });
+    }
+    const untaggedBtn = $(`#${prefix}UntaggedBtn`, main);
+    if (untaggedBtn) {
+      untaggedBtn.addEventListener('click', () => {
+        filter.untagged = !filter.untagged;
+        if (filter.untagged) filter.tags.clear();
+        onChange();
+      });
+    }
+    for (const chip of main.querySelectorAll(`#${prefix}TagGrid .tag-chip`)) {
+      chip.addEventListener('click', () => {
+        const id = Number(chip.dataset.tagId);
+        filter.untagged = false;
+        if (filter.tags.has(id)) filter.tags.delete(id);
+        else filter.tags.add(id);
+        onChange();
+      });
+    }
+    for (const rm of main.querySelectorAll(`#${prefix}TagWrap [data-rm-active-tag]`)) {
+      rm.addEventListener('click', () => {
+        filter.tags.delete(Number(rm.dataset.rmActiveTag));
+        onChange();
+      });
+    }
+    const clearBtn = $(`#${prefix}ClearTagsBtn`, main);
+    if (clearBtn) {
+      clearBtn.addEventListener('click', () => {
+        filter.tags.clear();
+        filter.untagged = false;
+        onChange();
+      });
+    }
+  }
+
+  // =========================================================================
   // COURSES TAB
   // =========================================================================
   async function renderCoursesTab() {
@@ -449,7 +539,8 @@
     const params = new URLSearchParams();
     if (state.courseFilter.q) params.set('q', state.courseFilter.q);
     if (state.courseFilter.rootId) params.set('root_id', state.courseFilter.rootId);
-    if (state.courseFilter.tags.size) params.set('tags', [...state.courseFilter.tags].join(','));
+    if (state.courseFilter.untagged) params.set('untagged', '1');
+    else if (state.courseFilter.tags.size) params.set('tags', [...state.courseFilter.tags].join(','));
     params.set('sort', state.courseFilter.sort);
 
     try {
@@ -462,7 +553,7 @@
 
       let html = '';
 
-      if (cont.length > 0 && !state.courseFilter.q && state.courseFilter.tags.size === 0) {
+      if (cont.length > 0 && !state.courseFilter.q && !state.courseFilter.untagged && state.courseFilter.tags.size === 0) {
         html += `
           <div class="panel">
             <div class="row" style="margin-bottom:10px;">
@@ -491,14 +582,7 @@
           <span class="muted small">${courses.length} course${courses.length === 1 ? '' : 's'}</span>
         </div>`;
 
-      if (state.tags.length > 0) {
-        html += `
-          <div class="tag-bar" id="courseTagBar">
-            <span class="muted small">Tags:</span>
-            ${state.tags.map((t) => `<button class="tag-chip ${state.courseFilter.tags.has(t.id) ? 'active' : ''}" data-tag-id="${t.id}">${esc(t.name)} <span class="muted">(${t.course_count})</span></button>`).join('')}
-            ${state.courseFilter.tags.size ? `<button class="btn btn-xs btn-ghost" id="clearCourseTagsBtn">Clear</button>` : ''}
-          </div>`;
-      }
+      html += renderCollapsibleTagBarHTML('course', state.courseFilter, 'course_count');
 
       if (isAdmin() && state.selectedCourses.size > 0) {
         html += `
@@ -534,16 +618,7 @@
         state.courseFilter.sort = e.target.value;
         renderCoursesTab();
       });
-      for (const chip of main.querySelectorAll('#courseTagBar .tag-chip')) {
-        chip.addEventListener('click', () => {
-          const id = Number(chip.dataset.tagId);
-          if (state.courseFilter.tags.has(id)) state.courseFilter.tags.delete(id);
-          else state.courseFilter.tags.add(id);
-          renderCoursesTab();
-        });
-      }
-      const clearTags = $('#clearCourseTagsBtn');
-      if (clearTags) clearTags.addEventListener('click', () => { state.courseFilter.tags.clear(); renderCoursesTab(); });
+      wireCollapsibleTagBar(main, 'course', state.courseFilter, renderCoursesTab);
 
       for (const el of main.querySelectorAll('[data-open-course]')) {
         el.addEventListener('click', () => openCourseDetail(Number(el.dataset.openCourse)));
@@ -583,16 +658,17 @@
 
   function renderCourseCardHTML(c) {
     const pct = c.video_count > 0 ? Math.round((c.completed_count / c.video_count) * 100) : 0;
+    const isDocsOnly = c.video_count === 0;
     const thumb = c.cover_video_id
       ? `<img loading="lazy" src="/api/videos/${c.cover_video_id}/thumb" alt="" onerror="this.style.display='none'">`
-      : `<div class="card-thumb-placeholder">📚</div>`;
+      : `<div class="card-thumb-placeholder">${isDocsOnly ? '📄' : '📚'}</div>`;
     const checked = state.selectedCourses.has(c.id) ? 'checked' : '';
     return `
       <div class="card">
         <div class="card-thumb" data-open-course="${c.id}">
           ${thumb}
           <div class="thumb-badge-left">
-            <span class="mini-badge">${c.video_count} videos</span>
+            ${isDocsOnly ? `<span class="mini-badge docs-only">📄 Docs Only</span>` : `<span class="mini-badge">${c.video_count} videos</span>`}
             ${c.artifact_count > 0 ? `<span class="mini-badge">${c.artifact_count} files</span>` : ''}
           </div>
           ${c.total_duration_sec > 0 ? `<span class="thumb-badge">${fmtDur(c.total_duration_sec)}</span>` : ''}
@@ -603,7 +679,7 @@
           <div class="card-title" data-open-course="${c.id}" title="${esc(c.name)}">${esc(c.name)}</div>
           <div class="card-meta">
             <span>${esc(c.root_label || '')}</span>
-            <span>· ${c.completed_count}/${c.video_count} watched</span>
+            <span>${isDocsOnly ? `· ${c.artifact_count} file${c.artifact_count === 1 ? '' : 's'}` : `· ${c.completed_count}/${c.video_count} watched`}</span>
           </div>
           ${c.tags && c.tags.length ? `<div class="card-tags">${c.tags.map((t) => `<span class="tag-pill">${esc(t.name)}</span>`).join('')}</div>` : ''}
         </div>
@@ -799,7 +875,8 @@
     if (f.q) params.set('q', f.q);
     if (f.rootId) params.set('root_id', f.rootId);
     if (f.uncategorised) params.set('uncategorised', '1');
-    if (f.tags.size) params.set('tags', [...f.tags].join(','));
+    if (f.untagged) params.set('untagged', '1');
+    else if (f.tags.size) params.set('tags', [...f.tags].join(','));
     if (f.subtitles) params.set('subtitles', '1');
     if (f.watched) params.set('watched', f.watched);
     params.set('sort', f.sort);
@@ -846,14 +923,7 @@
           <span class="muted small">${total} video${total === 1 ? '' : 's'}</span>
         </div>`;
 
-      if (state.tags.length > 0) {
-        html += `
-          <div class="tag-bar" id="vidTagBar">
-            <span class="muted small">Tags:</span>
-            ${state.tags.map((t) => `<button class="tag-chip ${f.tags.has(t.id) ? 'active' : ''}" data-tag-id="${t.id}">${esc(t.name)} <span class="muted">(${t.video_count})</span></button>`).join('')}
-            ${f.tags.size ? `<button class="btn btn-xs btn-ghost" id="clearVidTagsBtn">Clear</button>` : ''}
-          </div>`;
-      }
+      html += renderCollapsibleTagBarHTML('vid', f, 'video_count');
 
       if (isAdmin()) {
         html += `
@@ -908,16 +978,7 @@
       $('#vidSubsOnly').addEventListener('change', (e) => { f.subtitles = e.target.checked; f.offset = 0; renderVideosTab(); });
       $('#vidViewToggle').addEventListener('click', () => { f.view = f.view === 'grid' ? 'list' : 'grid'; renderVideosTab(); });
 
-      for (const chip of main.querySelectorAll('#vidTagBar .tag-chip')) {
-        chip.addEventListener('click', () => {
-          const id = Number(chip.dataset.tagId);
-          if (f.tags.has(id)) f.tags.delete(id); else f.tags.add(id);
-          f.offset = 0;
-          renderVideosTab();
-        });
-      }
-      const clrTags = $('#clearVidTagsBtn');
-      if (clrTags) clrTags.addEventListener('click', () => { f.tags.clear(); f.offset = 0; renderVideosTab(); });
+      wireCollapsibleTagBar(main, 'vid', f, () => { f.offset = 0; renderVideosTab(); });
 
       for (const el of main.querySelectorAll('[data-play-video]')) {
         el.addEventListener('click', () => openVideoPlayer(Number(el.dataset.playVideo), videos, f.uncategorised ? 'Uncategorised' : 'Library Videos'));
@@ -1817,17 +1878,20 @@
   }
 
   // =========================================================================
-  // TAG MODALS (Admin Only — Flat Tags)
+  // TAG MODALS (Admin Only — Flat Tags with Live Search)
   // =========================================================================
   function openSingleTagModal(targetType, targetID, currentTags, onSaved) {
     const curSet = new Set((currentTags || []).map((t) => t.id));
-    openModal(
+    const body = openModal(
       `Edit ${targetType === 'course' ? 'Course' : 'Video'} Tags`,
       `<div class="stack">
-        <div class="muted small">Select existing flat tags or type new comma-separated tags below:</div>
-        <div class="tag-bar" id="modalTagChecks">
+        <div class="row">
+          <input type="search" id="modalTagSearchIn" style="flex:1;" placeholder="Search ${state.tags.length} existing tags...">
+          <span class="muted small" id="modalTagCount">${curSet.size} selected</span>
+        </div>
+        <div class="modal-tag-grid" id="modalTagChecks">
           ${state.tags.length ? state.tags.map((t) => `
-            <label class="tag-chip ${curSet.has(t.id) ? 'active' : ''}" style="flex-direction:row;">
+            <label class="tag-chip ${curSet.has(t.id) ? 'active' : ''}" data-tag-name="${esc(t.name.toLowerCase())}" style="flex-direction:row;">
               <input type="checkbox" value="${t.id}" ${curSet.has(t.id) ? 'checked' : ''} style="margin:0;">
               <span>${esc(t.name)}</span>
             </label>`).join('') : '<span class="muted small">No tags created yet.</span>'}
@@ -1841,9 +1905,9 @@
         {
           label: 'Save Tags',
           cls: 'btn btn-primary',
-          onClick: async (body, close) => {
-            const tag_ids = [...body.querySelectorAll('#modalTagChecks input:checked')].map((el) => Number(el.value));
-            const tag_names = $('#newTagNamesIn', body).value.split(',').map((s) => s.trim()).filter(Boolean);
+          onClick: async (b, close) => {
+            const tag_ids = [...b.querySelectorAll('#modalTagChecks input:checked')].map((el) => Number(el.value));
+            const tag_names = $('#newTagNamesIn', b).value.split(',').map((s) => s.trim()).filter(Boolean);
             const url = targetType === 'course' ? `/api/admin/courses/${targetID}/tags` : `/api/admin/videos/${targetID}/tags`;
             try {
               await api(url, { method: 'PUT', body: { tag_ids, tag_names } });
@@ -1856,23 +1920,40 @@
         },
       ]
     );
+
+    const searchIn = $('#modalTagSearchIn', body);
+    const grid = $('#modalTagChecks', body);
+    const countLbl = $('#modalTagCount', body);
+    searchIn.addEventListener('input', (e) => {
+      const q = e.target.value.toLowerCase().trim();
+      for (const lbl of grid.querySelectorAll('label[data-tag-name]')) {
+        lbl.classList.toggle('hidden', q !== '' && !lbl.dataset.tagName.includes(q));
+      }
+    });
+    grid.addEventListener('change', (e) => {
+      if (e.target.type === 'checkbox') {
+        e.target.closest('label').classList.toggle('active', e.target.checked);
+        countLbl.textContent = `${grid.querySelectorAll('input:checked').length} selected`;
+      }
+    });
   }
 
   function openBulkTagModal(kind, ids, onSaved) {
-    openModal(
+    const body = openModal(
       `Bulk Tag ${ids.length} ${kind === 'courses' ? 'Course(s)' : 'Video(s)'}`,
       `<div class="stack">
+        <input type="search" id="bulkTagSearchIn" placeholder="Filter existing tags...">
         <label>Add Existing Tags</label>
-        <div class="tag-bar" id="bulkAddTags">
-          ${state.tags.map((t) => `<label class="tag-chip" style="flex-direction:row;"><input type="checkbox" value="${t.id}"><span>${esc(t.name)}</span></label>`).join('') || '<span class="muted small">None yet</span>'}
+        <div class="modal-tag-grid" id="bulkAddTags">
+          ${state.tags.map((t) => `<label class="tag-chip" data-tag-name="${esc(t.name.toLowerCase())}" style="flex-direction:row;"><input type="checkbox" value="${t.id}"><span>${esc(t.name)}</span></label>`).join('') || '<span class="muted small">None yet</span>'}
         </div>
         <label>And/Or Create &amp; Add New Tags (comma-separated)
           <input type="text" id="bulkNewTagNames" placeholder="e.g. Uncategorised, Turkish A1">
         </label>
         ${state.tags.length ? `
           <label>Remove Existing Tags</label>
-          <div class="tag-bar" id="bulkRemTags">
-            ${state.tags.map((t) => `<label class="tag-chip" style="flex-direction:row;"><input type="checkbox" value="${t.id}"><span>${esc(t.name)}</span></label>`).join('')}
+          <div class="modal-tag-grid" id="bulkRemTags">
+            ${state.tags.map((t) => `<label class="tag-chip" data-tag-name="${esc(t.name.toLowerCase())}" style="flex-direction:row;"><input type="checkbox" value="${t.id}"><span>${esc(t.name)}</span></label>`).join('')}
           </div>` : ''}
       </div>`,
       [
@@ -1880,10 +1961,10 @@
         {
           label: 'Apply to Selected',
           cls: 'btn btn-primary',
-          onClick: async (body, close) => {
-            const add_tag_ids = [...body.querySelectorAll('#bulkAddTags input:checked')].map((el) => Number(el.value));
-            const remove_tag_ids = [...body.querySelectorAll('#bulkRemTags input:checked')].map((el) => Number(el.value));
-            const add_tag_names = $('#bulkNewTagNames', body).value.split(',').map((s) => s.trim()).filter(Boolean);
+          onClick: async (b, close) => {
+            const add_tag_ids = [...b.querySelectorAll('#bulkAddTags input:checked')].map((el) => Number(el.value));
+            const remove_tag_ids = [...b.querySelectorAll('#bulkRemTags input:checked')].map((el) => Number(el.value));
+            const add_tag_names = $('#bulkNewTagNames', b).value.split(',').map((s) => s.trim()).filter(Boolean);
             const url = kind === 'courses' ? '/api/admin/courses/bulk-tags' : '/api/admin/videos/bulk-tags';
             const payload = kind === 'courses'
               ? { course_ids: ids, add_tag_ids, add_tag_names, remove_tag_ids }
@@ -1899,6 +1980,18 @@
         },
       ]
     );
+
+    $('#bulkTagSearchIn', body).addEventListener('input', (e) => {
+      const q = e.target.value.toLowerCase().trim();
+      for (const lbl of body.querySelectorAll('label[data-tag-name]')) {
+        lbl.classList.toggle('hidden', q !== '' && !lbl.dataset.tagName.includes(q));
+      }
+    });
+    for (const grid of body.querySelectorAll('.modal-tag-grid')) {
+      grid.addEventListener('change', (e) => {
+        if (e.target.type === 'checkbox') e.target.closest('label').classList.toggle('active', e.target.checked);
+      });
+    }
   }
 
   // =========================================================================
@@ -1927,6 +2020,7 @@
           <button class="btn btn-sm ${state.adminSubtab === 'tags' ? 'btn-primary' : ''}" data-asub="tags">Tags</button>
           <button class="btn btn-sm ${state.adminSubtab === 'users' ? 'btn-primary' : ''}" data-asub="users">Users (${s.user_count || 0}/${state.maxUsers})</button>
           <button class="btn btn-sm ${state.adminSubtab === 'chat' ? 'btn-primary' : ''}" data-asub="chat">Chat DB Flush</button>
+          <button class="btn btn-sm ${state.adminSubtab === 'health' ? 'btn-primary' : ''}" data-asub="health">Health</button>
         </div>
         <div id="adminSubContent"></div>`;
 
@@ -1943,6 +2037,7 @@
       else if (state.adminSubtab === 'tags') renderAdminTagsPanel();
       else if (state.adminSubtab === 'users') await renderAdminUsersPanel();
       else if (state.adminSubtab === 'chat') await renderAdminChatPanel();
+      else if (state.adminSubtab === 'health') await renderAdminHealthPanel();
     } catch (err) {
       main.innerHTML = `<div class="error-box">${esc(err.message)}</div>`;
     }
@@ -1959,6 +2054,8 @@
           <button class="btn btn-sm btn-primary" id="addRootBtn">+ Add Directory</button>
           <button class="btn btn-sm" id="scanAllBtn">⟳ Scan All</button>
           <button class="btn btn-sm" id="batchThumbsBtn" title="Pre-generate JPEG thumbnails for all videos">Generate Missing Thumbs (${s.missing_thumbs || 0})</button>
+          <button class="btn btn-sm" id="cleanOrphanThumbsBtn" title="Delete leftover .jpg thumbnails whose videos were pruned">Clean Orphan Thumbs</button>
+          <button class="btn btn-sm" id="compactDBBtn" title="Run WAL checkpoint + SQLite VACUUM on library.db">Compact DB</button>
           ${s.missing_count > 0 ? `<button class="btn btn-sm btn-danger" id="pruneMissingBtn">Prune Missing (${s.missing_count})</button>` : ''}
         </div>
         <div class="table-wrap">
@@ -1991,11 +2088,29 @@
     $('#batchThumbsBtn').addEventListener('click', async () => {
       try { await api('/api/admin/thumbs/batch', { method: 'POST' }); toast('Batch thumbnail generation started'); } catch (e) { toast(e.message, true); }
     });
+    $('#cleanOrphanThumbsBtn').addEventListener('click', async () => {
+      try {
+        const r = await api('/api/admin/thumbs/clean-orphans', { method: 'POST' });
+        toast(r.removed > 0 ? `Removed ${r.removed} orphan thumbnail(s) (${fmtBytes(r.reclaimed_bytes)} freed)` : 'No orphaned thumbnails found');
+      } catch (e) { toast(e.message, true); }
+    });
+    $('#compactDBBtn').addEventListener('click', async () => {
+      if (!confirm('Compact library.db (WAL checkpoint + VACUUM)?')) return;
+      try {
+        const r = await api('/api/admin/db/compact', { method: 'POST' });
+        toast(`DB compacted: ${fmtBytes(r.before_bytes)} → ${fmtBytes(r.after_bytes)}`);
+      } catch (e) { toast(e.message, true); }
+    });
     const pruneBtn = $('#pruneMissingBtn');
     if (pruneBtn) {
       pruneBtn.addEventListener('click', async () => {
-        if (!confirm('Remove database entries for missing/deleted files?')) return;
-        try { const r = await api('/api/admin/prune', { method: 'POST' }); toast(`Pruned ${r.pruned} missing entries`); renderAdminTab(); } catch (e) { toast(e.message, true); }
+        if (!confirm('Remove database entries for missing/deleted files (and clean orphaned thumbnails)?')) return;
+        try {
+          const r = await api('/api/admin/prune', { method: 'POST' });
+          const thumbNote = r.orphan_thumbs_removed > 0 ? ` + ${r.orphan_thumbs_removed} orphan thumb(s)` : '';
+          toast(`Pruned ${r.pruned} missing entries${thumbNote}`);
+          renderAdminTab();
+        } catch (e) { toast(e.message, true); }
       });
     }
     for (const b of box.querySelectorAll('[data-scan-root]')) {
@@ -2166,21 +2281,24 @@
     box.innerHTML = `
       <div class="panel">
         <div class="row" style="margin-bottom:12px;">
-          <input type="text" id="newFlatTagIn" placeholder="New flat tag name (e.g. Aspen HYSYS)" style="flex:1;max-width:320px;">
+          <input type="text" id="newFlatTagIn" placeholder="New flat tag name (e.g. Aspen HYSYS)" style="flex:1;max-width:280px;">
           <button class="btn btn-sm btn-primary" id="createFlatTagBtn">+ Create Tag</button>
+          <span class="spacer"></span>
+          <input type="search" id="adminTagFilterIn" placeholder="Search tags..." style="width:210px;">
         </div>
         <div class="table-wrap">
           <table class="data-table">
             <thead><tr><th>Tag Name</th><th>Courses</th><th>Videos (incl. inherited)</th><th>Actions</th></tr></thead>
-            <tbody>
+            <tbody id="adminTagTableBody">
               ${state.tags.length === 0 ? `<tr><td colspan="4" class="muted">No tags yet.</td></tr>` : ''}
               ${state.tags.map((t) => `
-                <tr>
+                <tr data-tag-name="${esc(t.name.toLowerCase())}">
                   <td><strong>${esc(t.name)}</strong></td>
                   <td>${t.course_count}</td>
                   <td>${t.video_count}</td>
                   <td class="row">
                     <button class="btn btn-xs" data-rename-tag="${t.id}" data-cur-name="${esc(t.name)}">Rename</button>
+                    ${state.tags.length > 1 ? `<button class="btn btn-xs" data-merge-tag="${t.id}" data-cur-name="${esc(t.name)}">Merge</button>` : ''}
                     <button class="btn btn-xs btn-danger" data-del-tag="${t.id}">Delete</button>
                   </td>
                 </tr>`).join('')}
@@ -2196,6 +2314,12 @@
     };
     $('#createFlatTagBtn').addEventListener('click', doCreate);
     $('#newFlatTagIn').addEventListener('keydown', (e) => { if (e.key === 'Enter') doCreate(); });
+    $('#adminTagFilterIn').addEventListener('input', (e) => {
+      const q = e.target.value.toLowerCase().trim();
+      for (const tr of box.querySelectorAll('#adminTagTableBody tr[data-tag-name]')) {
+        tr.classList.toggle('hidden', q !== '' && !tr.dataset.tagName.includes(q));
+      }
+    });
 
     for (const b of box.querySelectorAll('[data-rename-tag]')) {
       b.addEventListener('click', async () => {
@@ -2204,11 +2328,172 @@
         try { await api(`/api/admin/tags/${b.dataset.renameTag}`, { method: 'PUT', body: { name: next.trim() } }); toast('Tag renamed'); renderAdminTab(); } catch (e) { toast(e.message, true); }
       });
     }
+    for (const b of box.querySelectorAll('[data-merge-tag]')) {
+      b.addEventListener('click', () => openMergeTagModal(Number(b.dataset.mergeTag), b.dataset.curName));
+    }
     for (const b of box.querySelectorAll('[data-del-tag]')) {
       b.addEventListener('click', async () => {
         if (!confirm('Delete this tag from all courses and videos?')) return;
         try { await api(`/api/admin/tags/${b.dataset.delTag}`, { method: 'DELETE' }); toast('Tag deleted'); renderAdminTab(); } catch (e) { toast(e.message, true); }
       });
+    }
+  }
+
+  function openMergeTagModal(sourceID, sourceName) {
+    const candidates = state.tags.filter((t) => t.id !== sourceID);
+    const body = openModal(
+      `Merge Tag "${sourceName}"`,
+      `<div class="stack">
+        <div class="info-banner">
+          All courses and videos tagged with <strong>${esc(sourceName)}</strong> will be moved to the target tag below, and <strong>${esc(sourceName)}</strong> will be deleted.
+        </div>
+        <input type="search" id="mergeTargetSearchIn" placeholder="Filter target tags...">
+        <label>Merge into target tag
+          <select id="mergeTargetSel" size="8" style="min-height:170px;">
+            ${candidates.map((t) => `<option value="${t.id}" data-name="${esc(t.name.toLowerCase())}">${esc(t.name)} (${t.course_count} courses · ${t.video_count} videos)</option>`).join('')}
+          </select>
+        </label>
+      </div>`,
+      [
+        { label: 'Cancel', cls: 'btn', onClick: (_, close) => close() },
+        {
+          label: 'Merge Tags',
+          cls: 'btn btn-danger',
+          onClick: async (b, close) => {
+            const sel = $('#mergeTargetSel', b);
+            const targetID = Number(sel.value);
+            if (!targetID) return toast('Please choose a target tag', true);
+            const targetOpt = sel.options[sel.selectedIndex];
+            if (!confirm(`Merge "${sourceName}" into "${targetOpt.textContent}"? This cannot be undone.`)) return;
+            try {
+              await api('/api/admin/tags/merge', {
+                method: 'POST',
+                body: { source_tag_id: sourceID, target_tag_id: targetID },
+              });
+              close();
+              toast(`Merged "${sourceName}" cleanly`);
+              renderAdminTab();
+            } catch (e) { toast(e.message, true); }
+          },
+        },
+      ]
+    );
+    const sel = $('#mergeTargetSel', body);
+    if (sel.options.length > 0) sel.selectedIndex = 0;
+    $('#mergeTargetSearchIn', body).addEventListener('input', (e) => {
+      const q = e.target.value.toLowerCase().trim();
+      let firstVisible = -1;
+      for (let i = 0; i < sel.options.length; i++) {
+        const opt = sel.options[i];
+        const hide = q !== '' && !opt.dataset.name.includes(q);
+        opt.hidden = hide;
+        if (!hide && firstVisible === -1) firstVisible = i;
+      }
+      if (firstVisible >= 0 && sel.options[sel.selectedIndex] && sel.options[sel.selectedIndex].hidden) {
+        sel.selectedIndex = firstVisible;
+      }
+    });
+  }
+
+  async function renderAdminHealthPanel() {
+    const box = $('#adminSubContent');
+    box.innerHTML = `<div class="muted">Running library health check...</div>`;
+    try {
+      const res = await api('/api/admin/health');
+      const h = res.health || {};
+      const zeroVids = h.zero_duration_videos || [];
+      const docsCourses = h.docs_only_courses || [];
+
+      box.innerHTML = `
+        <div class="stats-grid">
+          <div class="stat-box"><div class="stat-val">${fmtBytes(h.library_db_bytes)}</div><div class="stat-lbl">library.db</div></div>
+          <div class="stat-box"><div class="stat-val">${fmtBytes(h.library_wal_bytes)}</div><div class="stat-lbl">library.db-wal</div></div>
+          <div class="stat-box"><div class="stat-val">${fmtBytes(h.chat_db_bytes)}</div><div class="stat-lbl">chat.db</div></div>
+          <div class="stat-box"><div class="stat-val">${h.orphan_thumb_count || 0}</div><div class="stat-lbl">Orphan Thumbs (${fmtBytes(h.orphan_thumb_bytes)})</div></div>
+          <div class="stat-box"><div class="stat-val">${h.untagged_course_count || 0}</div><div class="stat-lbl">Untagged Courses</div></div>
+          <div class="stat-box"><div class="stat-val">${zeroVids.length}</div><div class="stat-lbl">Zero-Duration Videos</div></div>
+        </div>
+
+        <div class="panel">
+          <div class="row">
+            <strong>Maintenance Actions</strong>
+            <span class="spacer"></span>
+            <button class="btn btn-sm" id="healthJumpUntaggedBtn">View Untagged Courses (${h.untagged_course_count || 0})</button>
+            <button class="btn btn-sm" id="healthCleanOrphansBtn">Clean Orphan Thumbs (${h.orphan_thumb_count || 0})</button>
+            <button class="btn btn-sm btn-primary" id="healthCompactDBBtn">Compact DB (VACUUM)</button>
+          </div>
+        </div>
+
+        <div class="panel">
+          <div class="row" style="margin-bottom:10px;">
+            <strong>Zero-Duration / Possibly Corrupt Videos (${zeroVids.length})</strong>
+            <span class="muted small">Probed files reporting 0s duration</span>
+          </div>
+          ${zeroVids.length === 0 ? `<div class="muted small">All probed videos have valid durations!</div>` : `
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead><tr><th>Title</th><th>Course</th><th>File Path</th><th>Size</th></tr></thead>
+                <tbody>
+                  ${zeroVids.map((zv) => `
+                    <tr>
+                      <td><strong>${esc(zv.title)}</strong></td>
+                      <td class="small muted">${esc(zv.course_name || 'Uncategorised')}</td>
+                      <td class="mono small">${esc(zv.file_path)}</td>
+                      <td class="small">${fmtBytes(zv.size_bytes)}</td>
+                    </tr>`).join('')}
+                </tbody>
+              </table>
+            </div>`}
+        </div>
+
+        <div class="panel">
+          <div class="row" style="margin-bottom:10px;">
+            <strong>Docs-Only Courses (${docsCourses.length})</strong>
+            <span class="muted small">Course folders containing companion files (PDF/Excel/docs) with 0 video files</span>
+          </div>
+          ${docsCourses.length === 0 ? `<div class="muted small">No docs-only course folders.</div>` : `
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead><tr><th>Course</th><th>Root</th><th>Files</th><th>Folder Path</th><th></th></tr></thead>
+                <tbody>
+                  ${docsCourses.map((dc) => `
+                    <tr>
+                      <td><strong>${esc(dc.name)}</strong></td>
+                      <td class="small muted">${esc(dc.root_label)}</td>
+                      <td class="small">${dc.artifact_count}</td>
+                      <td class="mono small">${esc(dc.dir_path)}</td>
+                      <td><button class="btn btn-xs" data-health-open-course="${dc.id}">Open</button></td>
+                    </tr>`).join('')}
+                </tbody>
+              </table>
+            </div>`}
+        </div>`;
+
+      $('#healthJumpUntaggedBtn').addEventListener('click', () => {
+        state.courseFilter.tags.clear();
+        state.courseFilter.untagged = true;
+        switchTab('courses');
+      });
+      $('#healthCleanOrphansBtn').addEventListener('click', async () => {
+        try {
+          const r = await api('/api/admin/thumbs/clean-orphans', { method: 'POST' });
+          toast(r.removed > 0 ? `Removed ${r.removed} orphan thumbnail(s) (${fmtBytes(r.reclaimed_bytes)} freed)` : 'No orphaned thumbnails found');
+          renderAdminHealthPanel();
+        } catch (e) { toast(e.message, true); }
+      });
+      $('#healthCompactDBBtn').addEventListener('click', async () => {
+        if (!confirm('Compact library.db (WAL checkpoint + VACUUM)?')) return;
+        try {
+          const r = await api('/api/admin/db/compact', { method: 'POST' });
+          toast(`DB compacted: ${fmtBytes(r.before_bytes)} → ${fmtBytes(r.after_bytes)}`);
+          renderAdminHealthPanel();
+        } catch (e) { toast(e.message, true); }
+      });
+      for (const b of box.querySelectorAll('[data-health-open-course]')) {
+        b.addEventListener('click', () => openCourseDetail(Number(b.dataset.healthOpenCourse)));
+      }
+    } catch (err) {
+      box.innerHTML = `<div class="error-box">${esc(err.message)}</div>`;
     }
   }
 

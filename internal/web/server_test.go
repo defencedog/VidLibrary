@@ -266,4 +266,55 @@ func TestEndToEndAuthRolesTagsPlaylistsArtifactsChat(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("admin flush chat failed: %d %s", rec.Code, rec.Body.String())
 	}
+
+	// 12. Untagged filter, Merge Tags, Health Diagnostics, Orphan Thumbs & DB Compact
+	// Viewer must be denied all new admin endpoints
+	if r := doJSON(t, h, http.MethodGet, "/api/admin/health", nil, viewerCookie); r.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 for viewer on /api/admin/health, got %d", r.Code)
+	}
+	if r := doJSON(t, h, http.MethodPost, "/api/admin/tags/merge", map[string]any{"source_tag_id": 1, "target_tag_id": 2}, viewerCookie); r.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 for viewer on /api/admin/tags/merge, got %d", r.Code)
+	}
+	if r := doJSON(t, h, http.MethodPost, "/api/admin/db/compact", nil, viewerCookie); r.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 for viewer on /api/admin/db/compact, got %d", r.Code)
+	}
+
+	// Untagged courses should be 0 (Piping Basics is tagged), untagged videos should be 1 (loose_clip.mp4)
+	rec = doJSON(t, h, http.MethodGet, "/api/courses?untagged=1", nil, viewerCookie)
+	if rec.Code != 200 || strings.Contains(rec.Body.String(), "Piping Basics") {
+		t.Fatalf("expected tagged course excluded from untagged=1, got %d %s", rec.Code, rec.Body.String())
+	}
+	rec = doJSON(t, h, http.MethodGet, "/api/videos?untagged=1", nil, viewerCookie)
+	if rec.Code != 200 || !strings.Contains(rec.Body.String(), "loose_clip") || strings.Contains(rec.Body.String(), "1 - Lesson") {
+		t.Fatalf("expected only loose_clip in untagged videos, got %d %s", rec.Code, rec.Body.String())
+	}
+
+	// Merge tags[0] -> tags[1]
+	rec = doJSON(t, h, http.MethodPost, "/api/admin/tags/merge", map[string]any{
+		"source_tag_id": tags[0].ID,
+		"target_tag_id": tags[1].ID,
+	}, adminCookie)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("merge tags failed: %d %s", rec.Code, rec.Body.String())
+	}
+	remainingTags, _ := ldb.ListTags()
+	if len(remainingTags) != 1 || remainingTags[0].ID != tags[1].ID {
+		t.Fatalf("expected 1 tag left after merge, got %+v", remainingTags)
+	}
+
+	// Create an orphan thumbnail and verify health + clean-orphans + compact
+	_ = os.MkdirAll(srv.cfg.ThumbsDir(), 0o755)
+	_ = os.WriteFile(filepath.Join(srv.cfg.ThumbsDir(), "88888.jpg"), []byte("orphan-jpg"), 0o644)
+	rec = doJSON(t, h, http.MethodGet, "/api/admin/health", nil, adminCookie)
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"orphan_thumb_count":1`) {
+		t.Fatalf("expected orphan_thumb_count:1 in health, got %d %s", rec.Code, rec.Body.String())
+	}
+	rec = doJSON(t, h, http.MethodPost, "/api/admin/thumbs/clean-orphans", nil, adminCookie)
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"removed":1`) {
+		t.Fatalf("expected removed:1 from clean-orphans, got %d %s", rec.Code, rec.Body.String())
+	}
+	rec = doJSON(t, h, http.MethodPost, "/api/admin/db/compact", nil, adminCookie)
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"after_bytes"`) {
+		t.Fatalf("compact failed: %d %s", rec.Code, rec.Body.String())
+	}
 }

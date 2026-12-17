@@ -1,6 +1,7 @@
 package db
 
 import (
+	"os"
 	"path/filepath"
 	"testing"
 	"time"
@@ -70,5 +71,82 @@ func TestChatDBFlushAndVacuum(t *testing.T) {
 	deleted, err = cdb.FlushAll()
 	if err != nil || deleted != 1 {
 		t.Fatalf("FlushAll: deleted=%d err=%v", deleted, err)
+	}
+}
+
+func TestMergeTagsDeduplicatesAssignments(t *testing.T) {
+	dir := t.TempDir()
+	ldb, err := OpenLibraryDB(filepath.Join(dir, "library.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ldb.Close()
+
+	root, err := ldb.AddLibraryRoot(filepath.Join(dir, "root"), "Root", "courses")
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().Unix()
+	resC1, _ := ldb.SQL.Exec(`INSERT INTO courses (root_id, name, dir_path, rel_path, created_at, updated_at) VALUES (?, 'C1', '/r/c1', 'c1', ?, ?)`, root.ID, now, now)
+	c1, _ := resC1.LastInsertId()
+	resC2, _ := ldb.SQL.Exec(`INSERT INTO courses (root_id, name, dir_path, rel_path, created_at, updated_at) VALUES (?, 'C2', '/r/c2', 'c2', ?, ?)`, root.ID, now, now)
+	c2, _ := resC2.LastInsertId()
+
+	tSrc, _ := ldb.CreateTag("valves")
+	tDst, _ := ldb.CreateTag("valve")
+
+	// C1 has BOTH tags (overlap), C2 has only source tag.
+	_ = ldb.SetCourseTags(c1, []int64{tSrc.ID, tDst.ID})
+	_ = ldb.SetCourseTags(c2, []int64{tSrc.ID})
+
+	movedC, _, err := ldb.MergeTags(tSrc.ID, tDst.ID)
+	if err != nil {
+		t.Fatalf("MergeTags: %v", err)
+	}
+	if movedC != 1 {
+		t.Fatalf("expected 1 newly added course_tag (C2), got %d", movedC)
+	}
+	tags, _ := ldb.ListTags()
+	if len(tags) != 1 || tags[0].ID != tDst.ID || tags[0].CourseCount != 2 {
+		t.Fatalf("expected 1 merged tag with 2 courses, got %+v", tags)
+	}
+}
+
+func TestCompactAndOrphanThumbCleanup(t *testing.T) {
+	dir := t.TempDir()
+	ldb, err := OpenLibraryDB(filepath.Join(dir, "library.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ldb.Close()
+
+	root, _ := ldb.AddLibraryRoot(filepath.Join(dir, "root"), "Root", "courses")
+	now := time.Now().Unix()
+	resV, _ := ldb.SQL.Exec(`INSERT INTO videos (root_id, title, title_sort_key, filename, file_path, rel_path, ext, added_at, updated_at) VALUES (?, 'V1', 'v1', 'v1.mp4', '/r/v1.mp4', 'v1.mp4', '.mp4', ?, ?)`, root.ID, now, now)
+	vidID, _ := resV.LastInsertId()
+
+	thumbsDir := filepath.Join(dir, "thumbs")
+	_ = os.MkdirAll(thumbsDir, 0o755)
+	_ = os.WriteFile(filepath.Join(thumbsDir, "9999.jpg"), []byte("orphan"), 0o644)
+	_ = os.WriteFile(filepath.Join(thumbsDir, "9999.jpg.tmp.jpg"), []byte("active-temp"), 0o644)
+	_ = os.WriteFile(filepath.Join(thumbsDir, filepath.Base(filepath.Join("", "1.jpg"))), []byte("valid"), 0o644)
+	if vidID != 1 {
+		t.Fatalf("expected vidID=1, got %d", vidID)
+	}
+
+	deleted, bytesReclaimed, err := ldb.CleanOrphanThumbs(thumbsDir)
+	if err != nil || deleted != 1 || bytesReclaimed != 6 {
+		t.Fatalf("CleanOrphanThumbs: deleted=%d bytes=%d err=%v", deleted, bytesReclaimed, err)
+	}
+	if _, err := os.Stat(filepath.Join(thumbsDir, "9999.jpg.tmp.jpg")); err != nil {
+		t.Fatalf("expected .tmp thumbnail to be preserved: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(thumbsDir, "1.jpg")); err != nil {
+		t.Fatalf("expected active video thumbnail to be preserved: %v", err)
+	}
+
+	before, after, err := ldb.Compact()
+	if err != nil || before <= 0 || after <= 0 {
+		t.Fatalf("Compact failed: before=%d after=%d err=%v", before, after, err)
 	}
 }

@@ -20,11 +20,12 @@ func (s *Server) handleListCourses(w http.ResponseWriter, r *http.Request) {
 	rootID, _ := strconv.ParseInt(q.Get("root_id"), 10, 64)
 
 	courses, err := s.ldb.ListCourses(db.CourseFilter{
-		UserID: u.ID,
-		RootID: rootID,
-		Query:  q.Get("q"),
-		TagIDs: parseIDList(q.Get("tags")),
-		Sort:   q.Get("sort"),
+		UserID:       u.ID,
+		RootID:       rootID,
+		Query:        q.Get("q"),
+		TagIDs:       parseIDList(q.Get("tags")),
+		UntaggedOnly: q.Get("untagged") == "1" || q.Get("untagged") == "true",
+		Sort:         q.Get("sort"),
 	})
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
@@ -97,6 +98,7 @@ func (s *Server) handleListVideos(w http.ResponseWriter, r *http.Request) {
 		OnlyUncat:    q.Get("uncategorised") == "1" || q.Get("uncategorised") == "true",
 		Query:        q.Get("q"),
 		TagIDs:       parseIDList(q.Get("tags")),
+		UntaggedOnly: q.Get("untagged") == "1" || q.Get("untagged") == "true",
 		HasSubtitles: q.Get("subtitles") == "1" || q.Get("subtitles") == "true",
 		Watched:      q.Get("watched"),
 		Sort:         q.Get("sort"),
